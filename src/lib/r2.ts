@@ -95,3 +95,8 @@ export async function getCors() {
     return { error: (e as Error).name + ": " + (e as Error).message };
   }
 }
+
+/** Server-side upload (used by importers that copy files from elsewhere). */
+export async function putObject(key: string, body: Uint8Array, contentType: string) {
+  await s3().send(new PutObjectCommand({ Bucket: STORAGE.bucket, Key: key, Body: body, ContentType: contentType }));
+}
