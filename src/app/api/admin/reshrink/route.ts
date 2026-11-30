@@ -4,7 +4,7 @@ import { createAdminClient } from "@/lib/supabase/server";
 import { deleteObject, getObjectBytes, putObject } from "@/lib/r2";
 import { toSpeechMp3 } from "@/lib/transcode";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 // Admin-only. Re-encodes a stored shiur's audio to 64 kbps mono MP3 to save storage.
 // GET ?list=1 → candidates (largest bitrate first). POST {id} → shrink that one.

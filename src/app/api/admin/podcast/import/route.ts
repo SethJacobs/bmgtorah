@@ -5,7 +5,7 @@ import { isAllowedType, makeKey, putObject } from "@/lib/r2";
 import { slugify } from "@/lib/format";
 import { toSpeechMp3 } from "@/lib/transcode";
 
-export const maxDuration = 60;
+export const maxDuration = 300;
 
 type Body = {
   item: { guid: string; title: string; pubDate: string | null; duration: number | null; url: string; type: string; description: string };
