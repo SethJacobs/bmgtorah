@@ -100,3 +100,9 @@ export async function getCors() {
 export async function putObject(key: string, body: Uint8Array, contentType: string) {
   await s3().send(new PutObjectCommand({ Bucket: STORAGE.bucket, Key: key, Body: body, ContentType: contentType }));
 }
+
+/** Reads a whole stored object (used by the re-shrink tool). */
+export async function getObjectBytes(key: string): Promise<Uint8Array> {
+  const r = await s3().send(new GetObjectCommand({ Bucket: STORAGE.bucket, Key: key }));
+  return new Uint8Array(await r.Body!.transformToByteArray());
+}

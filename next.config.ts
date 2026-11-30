@@ -9,6 +9,7 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["ffmpeg-static"],
   outputFileTracingIncludes: {
     "/api/admin/podcast/import": ["./node_modules/ffmpeg-static/**/*"],
+    "/api/admin/reshrink": ["./node_modules/ffmpeg-static/**/*"],
   },
 };
 
