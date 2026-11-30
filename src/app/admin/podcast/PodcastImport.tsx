@@ -61,7 +61,11 @@ export default function PodcastImport({ speakers, series, categories, venues }: 
 
   const batch = matching.slice(0, Math.max(0, limit));
   // Feeds sometimes omit sizes; estimate ~1 MB/min for those
-  const est = (r: Item) => r.length ?? (r.duration ? r.duration * 16000 : 15 * 1024 ** 2);
+  const [shrink, setShrink] = useState(true);
+  const est = (r: Item) => {
+    const orig = r.length ?? (r.duration ? r.duration * 16000 : 15 * 1024 ** 2);
+    return shrink && r.duration ? Math.min(orig, r.duration * 8000) : orig;
+  };
   const batchBytes = batch.reduce((n, r) => n + est(r), 0);
   const allBytes = rows.filter((r) => !r.imported).reduce((n, r) => n + est(r), 0);
   const importedCount = rows.filter((r) => r.imported || r.state === "done" || r.state === "skipped").length;
@@ -83,13 +87,14 @@ export default function PodcastImport({ speakers, series, categories, venues }: 
       try {
         const res = await fetch("/api/admin/podcast/import", {
           method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ item, speakerId, seriesId: seriesId || null, categoryId: categoryId || null, venueId: venueId || null, language }),
+          body: JSON.stringify({ item, speakerId, seriesId: seriesId || null, categoryId: categoryId || null, venueId: venueId || null, language, shrink }),
         });
         const data = await res.json().catch(() => ({ error: `Server error ${res.status}` }));
         if (!res.ok) throw new Error(data.error ?? `Error ${res.status}`);
         used += data.bytes || 0;
         setUsedBytes(used);
-        update(guid, { state: data.skipped ? "skipped" : "done", id: data.id, imported: true, note: data.skipped ? "Already on the site" : undefined });
+        update(guid, { state: data.skipped ? "skipped" : "done", id: data.id, imported: true,
+          note: data.skipped ? "Already on the site" : data.shrunk ? `${(data.originalBytes / 1048576).toFixed(1)} → ${(data.bytes / 1048576).toFixed(1)} MB` : undefined });
       } catch (e) {
         update(guid, { state: "error", note: (e as Error).message });
       }
@@ -112,7 +117,7 @@ export default function PodcastImport({ speakers, series, categories, venues }: 
         <>
           <h3>{feedTitle}</h3>
           <p className="small">
-            {rows.length} episodes · {importedCount} already on BMGTorah · the rest ≈ {gb(allBytes)}<br />
+            {rows.length} episodes · {importedCount} already on BMGTorah · the rest ≈ {gb(allBytes)}{shrink ? " after shrinking" : ""}<br />
             Storage in use: <strong>{gb(usedBytes)}</strong> of 10 GB free
           </p>
 
@@ -152,6 +157,9 @@ export default function PodcastImport({ speakers, series, categories, venues }: 
               <select value={order} onChange={(e) => setOrder(e.target.value as "newest" | "oldest")} disabled={running}>
                 <option value="newest">Newest</option><option value="oldest">Oldest</option>
               </select></label>
+            <label title="Speech sounds the same at 64 kbps mono and takes far less space">
+              <input type="checkbox" checked={shrink} onChange={(e) => setShrink(e.target.checked)} disabled={running} /> Shrink to 64 kbps mono (recommended)
+            </label>
             <label>How many<br /><input type="number" min={1} value={limit} onChange={(e) => setLimit(Number(e.target.value))} disabled={running} /></label>
           </fieldset>
 
@@ -179,7 +187,7 @@ export default function PodcastImport({ speakers, series, categories, venues }: 
                   <td className="small">
                     {r.state === "queued" && "Queued"}
                     {r.state === "working" && "Importing…"}
-                    {r.state === "done" && <>✓ <a href={`/shiur/${r.id}`} target="_blank" rel="noreferrer">View</a></>}
+                    {r.state === "done" && <>✓ <a href={`/shiur/${r.id}`} target="_blank" rel="noreferrer">View</a>{r.note ? <span className="muted"> · {r.note}</span> : null}</>}
                     {r.state === "skipped" && "Already there"}
                     {r.state === "error" && <span style={{ color: "#b00" }}>✗ {r.note}</span>}
                   </td>

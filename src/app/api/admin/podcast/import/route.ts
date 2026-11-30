@@ -3,6 +3,7 @@ import { getSession, hasRole } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/server";
 import { isAllowedType, makeKey, putObject } from "@/lib/r2";
 import { slugify } from "@/lib/format";
+import { toSpeechMp3 } from "@/lib/transcode";
 
 export const maxDuration = 60;
 
@@ -13,6 +14,7 @@ type Body = {
   categoryId: number | null;
   venueId: number | null;
   language: "en" | "he" | "yi";
+  shrink?: boolean; // re-encode to 64 kbps mono MP3 (default on)
 };
 
 const MAX_BYTES = 300 * 1024 * 1024;
@@ -32,11 +34,20 @@ export async function POST(req: Request) {
   if (!res.ok) return NextResponse.json({ error: `Download failed (${res.status})` }, { status: 502 });
   const declared = Number(res.headers.get("content-length"));
   if (declared > MAX_BYTES) return NextResponse.json({ error: "File too large for the importer (300 MB max)" }, { status: 413 });
-  const body = new Uint8Array(await res.arrayBuffer());
+  let body: Uint8Array = new Uint8Array(await res.arrayBuffer());
+  const originalBytes = body.byteLength;
 
   let contentType = (res.headers.get("content-type") || b.item.type || "audio/mpeg").split(";")[0].trim().toLowerCase();
   if (contentType === "audio/mp3" || contentType === "application/octet-stream") contentType = "audio/mpeg";
   if (!isAllowedType(contentType)) return NextResponse.json({ error: `Unsupported file type ${contentType}` }, { status: 415 });
+
+  // Shrink anything above ~80 kbps to 64 kbps mono speech MP3 (videos become audio-only)
+  let shrunk = false;
+  const kbps = b.item.duration ? (originalBytes * 8) / b.item.duration / 1000 : Infinity;
+  if (b.shrink !== false && kbps > 80) {
+    const small = await toSpeechMp3(body, 64);
+    if (small && small.byteLength < originalBytes) { body = small; contentType = "audio/mpeg"; shrunk = true; }
+  }
   const isVideo = contentType.startsWith("video/");
   const ext = isVideo ? (contentType === "video/webm" ? ".webm" : ".mp4") : contentType === "audio/mpeg" ? ".mp3" : contentType.includes("mp4") || contentType.includes("m4a") ? ".m4a" : ".mp3";
 
@@ -65,5 +76,5 @@ export async function POST(req: Request) {
   if (error || !row) return NextResponse.json({ error: error?.message ?? "Could not save" }, { status: 500 });
   if (b.categoryId) await db.from("shiur_categories").insert({ shiur_id: row.id, category_id: b.categoryId });
 
-  return NextResponse.json({ ok: true, id: row.id, skipped: false, bytes: body.byteLength });
+  return NextResponse.json({ ok: true, id: row.id, skipped: false, bytes: body.byteLength, originalBytes, shrunk });
 }
