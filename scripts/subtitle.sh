@@ -12,6 +12,12 @@
 # Set MODEL=medium for a faster, slightly less accurate model.
 set -euo pipefail
 
+# On Apple Silicon (M1/M2/M3), use the native Homebrew in /opt/homebrew, not an Intel/Rosetta one in /usr/local.
+if [[ "$(sysctl -n hw.optional.arm64 2>/dev/null)" == "1" && "$(uname -m)" != "arm64" ]]; then
+  exec arch -arm64 /bin/bash "$0" "$@"     # re-run this script natively instead of under Rosetta
+fi
+[[ -x /opt/homebrew/bin/brew ]] && export PATH="/opt/homebrew/bin:$PATH"
+
 BASE="$HOME/development/bmgtorah-import"
 MODELS="$BASE/models"
 OUTDIR="$BASE/subtitles"
@@ -43,6 +49,12 @@ to_wav() { # source (file or URL), output wav, [start seconds], [duration second
 cmd="${1:-help}"; shift || true
 case "$cmd" in
   setup)
+    if [[ "$(uname -m)" == "arm64" && ! -x /opt/homebrew/bin/brew ]]; then
+      echo "This Mac has an Apple chip, but only the Intel version of Homebrew is installed."
+      echo "Install the Apple-chip version (it lives alongside the old one), then run setup again:"
+      echo '  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"'
+      exit 1
+    fi
     command -v brew >/dev/null || { echo "Homebrew is needed first: https://brew.sh"; exit 1; }
     [[ -n "$(whisper_bin)" ]] || brew install whisper-cpp
     command -v ffmpeg >/dev/null || brew install ffmpeg
