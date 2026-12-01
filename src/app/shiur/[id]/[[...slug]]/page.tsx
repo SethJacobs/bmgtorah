@@ -7,6 +7,7 @@ import { getMyLibraryState, searchShiurim } from "@/lib/data";
 import { formatDate, formatDuration, LANG_LABEL, localName, mediaUrl, shiurHref } from "@/lib/format";
 import { ShiurActions } from "@/components/ShiurActions";
 import { toPlayable } from "@/components/ShiurCard";
+import { Transcript } from "@/components/Transcript";
 import type { ShiurRow } from "@/lib/types";
 
 type Props = { params: Promise<{ id: string; slug?: string[] }> };
@@ -79,6 +80,7 @@ export default async function ShiurPage({ params }: Props) {
         {isPdf && <div className="video-wrap" style={{ aspectRatio: "3 / 4" }}><iframe src={file} title={s.title} /></div>}
 
         <ShiurActions shiur={toPlayable(s)} downloadUrl={file || undefined} inPlayLater={lib.playLater.has(s.id)} />
+        {s.media_key && !isPdf && <Transcript shiur={toPlayable(s)} />}
 
         <dl className="detail-table">
           <dt>{t("shiur.speaker")}</dt><dd><Link href={`/speakers/${s.speaker_slug}`}>{s.speaker_name}</Link></dd>
@@ -112,7 +114,12 @@ export default async function ShiurPage({ params }: Props) {
           </section>
         )}
 
-        {canEdit && <p><Link className="btn" href={`/upload?edit=${s.id}`}>✎ {t("shiur.edit")}</Link></p>}
+        {canEdit && (
+          <p style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <Link className="btn" href={`/upload?edit=${s.id}`}>✎ {t("shiur.edit")}</Link>
+            {hasRole(profile, "editor") && s.media_key && !isPdf && <Link className="btn" href={`/admin/captions/${s.id}`}>🗨 {t("captions.edit")}</Link>}
+          </p>
+        )}
       </article>
 
       <aside>

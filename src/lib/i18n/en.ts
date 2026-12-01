@@ -169,6 +169,13 @@ const en = {
   "common.next": "Next",
   "common.page": "Page {p} of {n}",
   "common.language": "Language",
+
+  "captions.title": "English subtitles",
+  "captions.show": "Show transcript",
+  "captions.hide": "Hide transcript",
+  "captions.autoNote": "Automatic English translation — may contain mistakes.",
+  "captions.toggle": "Subtitles on/off",
+  "captions.edit": "Subtitles",
 } as const;
 
 export type DictKey = keyof typeof en;

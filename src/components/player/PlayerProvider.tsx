@@ -1,6 +1,7 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { PlayableShiur } from "@/lib/types";
+import type { Cue } from "@/lib/captions";
 
 type PlayerState = {
   current: PlayableShiur | null;
@@ -8,7 +9,13 @@ type PlayerState = {
   position: number;
   duration: number;
   rate: number;
+  /** Subtitles for the current shiur (empty if none) */
+  captions: { cues: Cue[]; auto: boolean; sourceLang: string | null } | null;
+  showCaptions: boolean;
+  setShowCaptions: (v: boolean) => void;
   play: (s: PlayableShiur) => void;
+  /** Start (or switch to) a shiur and jump to a time */
+  playAt: (s: PlayableShiur, t: number) => void;
   toggle: () => void;
   seek: (t: number) => void;
   skip: (delta: number) => void;
@@ -20,6 +27,7 @@ const Ctx = createContext<PlayerState | null>(null);
 const POS_KEY = (id: number) => `bmg_pos_${id}`;
 const RATE_KEY = "bmg_rate";
 const LAST_KEY = "bmg_last";
+const CC_KEY = "bmg_cc";
 
 function safeGet(k: string) {
   try { return localStorage.getItem(k); } catch { return null; }
@@ -37,6 +45,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const [rate, setRateState] = useState(1);
+  const [captions, setCaptions] = useState<PlayerState["captions"]>(null);
+  const [showCaptions, setShowCaptionsState] = useState(true);
+  const pendingSeek = useRef<number | null>(null);
+
+  const setShowCaptions = useCallback((v: boolean) => { setShowCaptionsState(v); safeSet(CC_KEY, v ? "1" : "0"); }, []);
+  useEffect(() => { if (safeGet(CC_KEY) === "0") setShowCaptionsState(false); }, []);
+
+  // load subtitles whenever the shiur changes
+  useEffect(() => {
+    setCaptions(null);
+    if (!current) return;
+    let cancelled = false;
+    fetch(`/api/captions/${current.id}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (!cancelled && d?.cues?.length) setCaptions({ cues: d.cues, auto: !!d.auto, sourceLang: d.source_lang ?? null }); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // restore last shiur (paused) and speed after a page reload
   useEffect(() => {
@@ -77,6 +103,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     }
   }, [current, rate, syncProgress]);
 
+  const playAt = useCallback((s: PlayableShiur, t: number) => {
+    const a = audioRef.current;
+    if (!a) return;
+    if (current?.id === s.id && a.src) {
+      a.currentTime = t;
+      a.play().catch(() => setPlaying(false));
+      return;
+    }
+    pendingSeek.current = t;
+    play(s);
+  }, [current, play]);
+
   const toggle = useCallback(() => {
     const a = audioRef.current;
     if (!a || !current) return;
@@ -109,14 +147,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   }, [current, syncProgress]);
 
   return (
-    <Ctx.Provider value={{ current, playing, position, duration, rate, play, toggle, seek, skip, setRate, close }}>
+    <Ctx.Provider value={{ current, playing, position, duration, rate, captions, showCaptions, setShowCaptions, play, playAt, toggle, seek, skip, setRate, close }}>
       {children}
       <audio
         ref={audioRef}
         preload="none"
         onPlay={() => setPlaying(true)}
         onPause={() => { setPlaying(false); if (current && audioRef.current) syncProgress(current, audioRef.current.currentTime); }}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onLoadedMetadata={(e) => {
+          setDuration(e.currentTarget.duration);
+          if (pendingSeek.current != null) { e.currentTarget.currentTime = pendingSeek.current; pendingSeek.current = null; }
+        }}
         onTimeUpdate={(e) => {
           const t = e.currentTarget.currentTime;
           setPosition(t);

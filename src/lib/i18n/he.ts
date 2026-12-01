@@ -171,6 +171,13 @@ const he: Dict = {
   "common.next": "הבא",
   "common.page": "עמוד {p} מתוך {n}",
   "common.language": "שפה",
+
+  "captions.title": "כתוביות באנגלית",
+  "captions.show": "הצג תמליל",
+  "captions.hide": "הסתר תמליל",
+  "captions.autoNote": "תרגום אוטומטי לאנגלית — עלול להכיל טעויות.",
+  "captions.toggle": "כתוביות",
+  "captions.edit": "כתוביות",
 };
 
 export default he;

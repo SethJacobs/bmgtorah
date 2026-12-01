@@ -172,6 +172,13 @@ const yi: Dict = {
   "common.next": "ווייטער",
   "common.page": "זייט {p} פון {n}",
   "common.language": "שפראך",
+
+  "captions.title": "ענגלישע אונטערשריפטן",
+  "captions.show": "ווייז דעם טעקסט",
+  "captions.hide": "באהאלט דעם טעקסט",
+  "captions.autoNote": "אויטאמאטישע ענגלישע איבערזעצונג — קען האבן טעותים.",
+  "captions.toggle": "אונטערשריפטן",
+  "captions.edit": "אונטערשריפטן",
 };
 
 export default yi;
