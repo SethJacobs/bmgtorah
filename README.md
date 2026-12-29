@@ -53,7 +53,7 @@ Two switches on each account: **Uploads need review** (on by default), and **May
 
 | Service | Free tier | Notes |
 |---|---|---|
-| **Cloudflare R2** (files) | 10 GB storage, free downloads/streaming | Encoded at 48–64 kbps mono, an hour of shiur ≈ 22–29 MB → **~350–450 hours free**. After that, about $0.015 per GB a month (100 GB ≈ $1.50/month). |
+| **Backblaze B2 + Cloudflare CDN** (files) | 10 GB storage free; downloads served via media.bmgtorah.us through Cloudflare (free egress via the Bandwidth Alliance) | Encoded at 48–64 kbps mono, an hour of shiur ≈ 22–29 MB → **~350–450 hours free**. Bucket `bmgtorah-media` is public; uploads still go through the S3 API. B2 free tier caps downloads at 1 GB/day direct from B2, which is why playback goes through the CDN. After 10 GB, storage is about $0.005 per GB a month. |
 | **Supabase** (database + logins) | 500 MB database, 50k monthly users | 500 MB holds hundreds of thousands of shiur records. **Free projects pause after 7 days with no activity.** That's fine during development, but a live site needs steady traffic or the $25/month Pro plan. |
 | **Hosting** | see below | |
 

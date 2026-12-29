@@ -1,9 +1,14 @@
 import type { Lang } from "./types";
 
+// Audio/files are served from the public Backblaze B2 bucket through
+// Cloudflare's CDN (media.bmgtorah.us), so playback doesn't burn B2's
+// free daily download cap. Override with NEXT_PUBLIC_MEDIA_BASE_URL if needed.
+const MEDIA_BASE_URL = (process.env.NEXT_PUBLIC_MEDIA_BASE_URL ?? "https://media.bmgtorah.us").replace(/\/$/, "");
+
 export function mediaUrl(key: string | null | undefined) {
   if (!key) return "";
   if (/^https?:\/\//.test(key)) return key;
-  return `${process.env.NEXT_PUBLIC_MEDIA_BASE_URL}/${key}`;
+  return `${MEDIA_BASE_URL}/${key}`;
 }
 
 export function formatDuration(seconds: number | null | undefined) {
