@@ -45,6 +45,10 @@ export async function GET(_req: Request, { params }: { params: Promise<{ kind: s
   const { data } = await supabase.rpc("search_shiurim", { f: filter, sort: "recent", lim: 100, off: 0 });
   const rows = ((data ?? []) as ShiurRow[]).filter((r) => r.media_key && r.media_type !== "text");
 
+  // search_shiurim doesn't return file sizes; fetch them for enclosure lengths.
+  const { data: sizes } = await supabase.from("shiurim").select("id, file_size_bytes").in("id", rows.map((r) => r.id));
+  const sizeById = new Map((sizes ?? []).map((s) => [s.id, s.file_size_bytes]));
+
   const items = rows.map((r) => {
     const url = mediaUrl(r.media_key);
     const date = new Date(r.published_at ?? r.recorded_on ?? Date.now()).toUTCString();
@@ -57,7 +61,7 @@ export async function GET(_req: Request, { params }: { params: Promise<{ kind: s
       <link>${page}</link>
       <guid isPermaLink="false">bmgtorah-${r.id}</guid>
       <pubDate>${date}</pubDate>
-      <enclosure url="${esc(url)}" length="0" type="${mimeFor(r.media_key!)}"/>
+      <enclosure url="${esc(url)}" length="${sizeById.get(r.id) ?? 0}" type="${mimeFor(r.media_key!)}"/>
       ${r.duration_seconds ? `<itunes:duration>${r.duration_seconds}</itunes:duration>` : ""}
     </item>`;
   }).join("");
