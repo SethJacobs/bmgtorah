@@ -1,0 +1,18 @@
+[Unit]
+Description=BMGTorah transcription worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/bmgtorah-transcription
+EnvironmentFile=/home/ubuntu/.config/bmgtorah-transcription/worker.env
+ExecStart=/usr/bin/python3 /home/ubuntu/bmgtorah-transcription/worker.py
+Restart=on-failure
+RestartSec=30
+# One chunk peaks ~2.9 GB RAM; 2 parallel on 8 GB box.
+MemoryMax=7G
+
+[Install]
+WantedBy=multi-user.target
