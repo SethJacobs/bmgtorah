@@ -19,3 +19,9 @@
   paying B2 pennies; AWS ruled out — 6-month credit clock).
 - TODO: page caching (homepage ~2.6s public), commit Pi gateway fixes,
   transcription worker systemd unit into deploy/.
+
+## Bootstrap on a new box
+`deploy/bootstrap.sh` after cloning + creating `.env.local`.
+Not in git (by design): Supabase/S3 secrets, Cloudflare Tunnel token,
+3Yiddish binary+model, Pi ai-gateway. With those supplied, a fresh box
+runs web + translation; transcription needs its unit (TODO in deploy/).
