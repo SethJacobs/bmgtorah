@@ -69,7 +69,6 @@ export default async function UploadPage({ searchParams }: { searchParams: Promi
         isEditor={hasRole(profile, "editor")}
         needsReview={profile.requires_review && !hasRole(profile, "editor")}
         canAddSpeaker={hasRole(profile, "editor") || profile.can_upload_any_speaker}
-        mediaBase={process.env.NEXT_PUBLIC_MEDIA_BASE_URL ?? "https://media.bmgtorah.us"}
       />
     </div>
   );

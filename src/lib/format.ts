@@ -4,11 +4,15 @@ import type { Lang } from "./types";
 // Cloudflare's CDN (media.bmgtorah.us), so playback doesn't burn B2's
 // free daily download cap. Override with NEXT_PUBLIC_MEDIA_BASE_URL if needed.
 const MEDIA_BASE_URL = (process.env.NEXT_PUBLIC_MEDIA_BASE_URL ?? "https://media.bmgtorah.us").replace(/\/$/, "");
+// New uploads live in Oracle Object Storage overflow (keys prefixed "oci/"),
+// served through media2.bmgtorah.us (Cloudflare Cloud Connector -> OCI bucket).
+// Existing keys (no prefix) stay on Backblaze B2 via media.bmgtorah.us.
+const MEDIA2_BASE_URL = (process.env.NEXT_PUBLIC_MEDIA2_BASE_URL ?? "https://media2.bmgtorah.us").replace(/\/$/, "");
 
 export function mediaUrl(key: string | null | undefined) {
   if (!key) return "";
   if (/^https?:\/\//.test(key)) return key;
-  return `${MEDIA_BASE_URL}/${key}`;
+  return key.startsWith("oci/") ? `${MEDIA2_BASE_URL}/${key}` : `${MEDIA_BASE_URL}/${key}`;
 }
 
 export function formatDuration(seconds: number | null | undefined) {

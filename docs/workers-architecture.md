@@ -15,8 +15,15 @@
   ~/home-server/pi-ai-gateway on the Pi; Dec 29 fixes uncommitted there).
 - CPU priority: web CPUWeight=400/Nice=-5; workers CPUWeight=50/Nice=10.
   Stay on Oracle unless AI work overloads the box.
-- Storage: B2 ~7.5GB/10GB free Dec 29; revisit at ~8GB (R2 overflow vs
-  paying B2 pennies; AWS ruled out — 6-month credit clock).
+- Storage: B2 ~9.5GB/10GB free Dec 30, 2026 (past 8GB trigger; R2 needs a
+  card, ruled out). New uploads -> Oracle Object Storage Always Free bucket
+  `bmgtorah-media-overflow` (20GB, us-chicago-1, namespace axntb0i9end1),
+  keys prefixed `oci/` in DB = backend marker (no schema change).
+  Playback: mediaUrl() routes oci/ keys to media2.bmgtorah.us (Cloudflare
+  Cloud Connector oci_storage -> compat endpoint + transform prepends
+  /bmgtorah-media-overflow + 1-month cache rule); legacy keys stay B2 via
+  media.bmgtorah.us. Uploads use OCI_S3_* env; no silent B2 fallback.
+  Total free ~30GB. Revisit at ~25GB or if Oracle changes free terms.
 - TODO: page caching (homepage ~2.6s public), commit Pi gateway fixes,
   transcription worker systemd unit into deploy/.
 

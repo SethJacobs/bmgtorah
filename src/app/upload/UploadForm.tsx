@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useT } from "@/components/I18nProvider";
 import { addSpeaker, saveShiur, type ShiurInput } from "./actions";
 import type { Lang, MediaType, ShiurStatus } from "@/lib/types";
+import { mediaUrl } from "@/lib/format";
 
 type Opt = { id: number; name: string };
 type Topic = { id: number; name: string; name_he: string | null; children: { id: number; name: string; name_he: string | null }[] };
@@ -50,10 +51,10 @@ function readDuration(file: File): Promise<number | null> {
 }
 
 export function UploadForm({
-  speakers: initialSpeakers, series, venues, topics, initial, isEditor, needsReview, canAddSpeaker, mediaBase,
+  speakers: initialSpeakers, series, venues, topics, initial, isEditor, needsReview, canAddSpeaker,
 }: {
   speakers: Opt[]; series: (Opt & { speaker_id: number | null })[]; venues: Opt[]; topics: Topic[];
-  initial?: Initial; isEditor: boolean; needsReview: boolean; canAddSpeaker: boolean; mediaBase: string;
+  initial?: Initial; isEditor: boolean; needsReview: boolean; canAddSpeaker: boolean;
 }) {
   const { t, locale } = useT();
   const router = useRouter();
@@ -162,7 +163,7 @@ export function UploadForm({
       {/* ---- file ---- */}
       <label>{t("upload.file")}</label>
       <input type="file" accept="audio/*,video/*,application/pdf" onChange={(e) => onMainFile(e.target.files?.[0])} disabled={progress !== null} />
-      {fileLabel && <p className="small">✓ <a href={`${mediaBase}/${f.media_key}`} target="_blank" rel="noreferrer">{fileLabel}</a>{f.duration_seconds ? ` · ${Math.round(f.duration_seconds / 60)} min` : ""}</p>}
+      {fileLabel && <p className="small">✓ <a href={mediaUrl(f.media_key)} target="_blank" rel="noreferrer">{fileLabel}</a>{f.duration_seconds ? ` · ${Math.round(f.duration_seconds / 60)} min` : ""}</p>}
       {progress !== null && (
         <div><div className="small">{t("upload.uploading", { p: progress })}</div><div className="progress"><div style={{ width: `${progress}%` }} /></div></div>
       )}
