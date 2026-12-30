@@ -16,20 +16,53 @@ export const STORAGE = {
   bucket: env("S3_BUCKET") ?? env("R2_BUCKET") ?? "bmgtorah-media",
 };
 
-let client: S3Client | null = null;
+// Oracle Object Storage overflow (Dec 30, 2026): B2 free tier is ~9.5/10GB,
+// so NEW uploads go to the Always Free OCI bucket (20GB) when OCI_S3_* is set.
+// Keys for Oracle objects are prefixed "oci/" in the DB (media_key/file_key);
+// that prefix is the storage-backend marker - no schema change needed.
+// Playback routes by prefix in mediaUrl() (media2.bmgtorah.us via Cloudflare
+// Cloud Connector). Existing unprefixed keys stay on B2 untouched.
+// If OCI_S3_* is unset, everything falls back to the legacy single backend.
+// If an Oracle upload fails, it errors to the uploader - we deliberately do
+// NOT silently fall back to B2, which is nearly full.
+export const OCI_STORAGE = {
+  endpoint: env("OCI_S3_ENDPOINT"),
+  region: env("OCI_S3_REGION") ?? "us-chicago-1",
+  accessKeyId: env("OCI_S3_ACCESS_KEY_ID") ?? "",
+  secretAccessKey: env("OCI_S3_SECRET_ACCESS_KEY") ?? "",
+  bucket: env("OCI_S3_BUCKET") ?? "bmgtorah-media-overflow",
+};
+export const OCI_ENABLED = Boolean(OCI_STORAGE.endpoint && OCI_STORAGE.accessKeyId && OCI_STORAGE.secretAccessKey);
+export const isOciKey = (key: string) => key.startsWith("oci/");
+
+type Backend = { client: S3Client; bucket: string };
+const clients = new Map<string, Backend>();
+
+function backendFor(key?: string): Backend {
+  const oci = key ? isOciKey(key) : OCI_ENABLED;
+  const name = oci ? "oci" : "b2";
+  let b = clients.get(name);
+  if (!b) {
+    const cfg = oci ? OCI_STORAGE : STORAGE;
+    b = {
+      bucket: cfg.bucket,
+      client: new S3Client({
+        region: cfg.region,
+        endpoint: cfg.endpoint,
+        credentials: { accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
+        forcePathStyle: oci, // OCI S3-compat endpoint is path-style
+        // Presigned browser uploads must not require checksum headers the browser won't send
+        requestChecksumCalculation: "WHEN_REQUIRED",
+        responseChecksumValidation: "WHEN_REQUIRED",
+      }),
+    };
+    clients.set(name, b);
+  }
+  return b;
+}
 
 function s3() {
-  if (!client) {
-    client = new S3Client({
-      region: STORAGE.region,
-      endpoint: STORAGE.endpoint,
-      credentials: { accessKeyId: STORAGE.accessKeyId, secretAccessKey: STORAGE.secretAccessKey },
-      // Presigned browser uploads must not require checksum headers the browser won't send
-      requestChecksumCalculation: "WHEN_REQUIRED",
-      responseChecksumValidation: "WHEN_REQUIRED",
-    });
-  }
-  return client;
+  return backendFor().client;
 }
 
 const ALLOWED = /^(audio\/(mpeg|mp4|x-m4a|aac|ogg|wav|x-wav|webm)|video\/(mp4|webm|quicktime)|application\/pdf|image\/(jpeg|png|webp))$/;
@@ -44,17 +77,20 @@ export function makeKey(folder: "shiurim" | "sources" | "images", filename: stri
   const now = new Date();
   const clean = filename.toLowerCase().replace(/[^a-z0-9.\-]+/g, "-").replace(/-+/g, "-").slice(-80);
   const rand = crypto.randomUUID().slice(0, 8);
-  return `${folder}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${rand}-${clean}`;
+  const key = `${folder}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, "0")}/${rand}-${clean}`;
+  return OCI_ENABLED ? `oci/${key}` : key;
 }
 
 /** A short-lived URL the browser can PUT the file to directly (the file never touches our server). */
 export async function presignUpload(key: string, contentType: string) {
-  const cmd = new PutObjectCommand({ Bucket: STORAGE.bucket, Key: key, ContentType: contentType });
-  return getSignedUrl(s3(), cmd, { expiresIn: 60 * 60 });
+  const b = backendFor(key);
+  const cmd = new PutObjectCommand({ Bucket: b.bucket, Key: key, ContentType: contentType });
+  return getSignedUrl(b.client, cmd, { expiresIn: 60 * 60 });
 }
 
 export async function deleteObject(key: string) {
-  await s3().send(new DeleteObjectCommand({ Bucket: STORAGE.bucket, Key: key }));
+  const b = backendFor(key);
+  await b.client.send(new DeleteObjectCommand({ Bucket: b.bucket, Key: key }));
 }
 
 /**
@@ -63,12 +99,13 @@ export async function deleteObject(key: string) {
  */
 export async function presignDownload(key: string, opts: { download?: boolean; expiresIn?: number } = {}) {
   const filename = key.split("/").pop() ?? "file";
+  const b = backendFor(key);
   const cmd = new GetObjectCommand({
-    Bucket: STORAGE.bucket,
+    Bucket: b.bucket,
     Key: key,
     ...(opts.download ? { ResponseContentDisposition: `attachment; filename="${filename.replace(/"/g, "")}"` } : {}),
   });
-  return getSignedUrl(s3(), cmd, { expiresIn: opts.expiresIn ?? 6 * 60 * 60 });
+  return getSignedUrl(b.client, cmd, { expiresIn: opts.expiresIn ?? 6 * 60 * 60 });
 }
 
 /** Lets browsers on these origins PUT files straight into the bucket (needed for uploads). */
@@ -98,11 +135,13 @@ export async function getCors() {
 
 /** Server-side upload (used by importers that copy files from elsewhere). */
 export async function putObject(key: string, body: Uint8Array, contentType: string) {
-  await s3().send(new PutObjectCommand({ Bucket: STORAGE.bucket, Key: key, Body: body, ContentType: contentType }));
+  const b = backendFor(key);
+  await b.client.send(new PutObjectCommand({ Bucket: b.bucket, Key: key, Body: body, ContentType: contentType }));
 }
 
 /** Reads a whole stored object (used by the re-shrink tool). */
 export async function getObjectBytes(key: string): Promise<Uint8Array> {
-  const r = await s3().send(new GetObjectCommand({ Bucket: STORAGE.bucket, Key: key }));
+  const b = backendFor(key);
+  const r = await b.client.send(new GetObjectCommand({ Bucket: b.bucket, Key: key }));
   return new Uint8Array(await r.Body!.transformToByteArray());
 }
