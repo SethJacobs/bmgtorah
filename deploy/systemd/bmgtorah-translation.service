@@ -1,0 +1,14 @@
+[Unit]
+Description=BMGTorah English subtitle translation worker
+After=network.target
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/bmgtorah-app
+EnvironmentFile=/home/ubuntu/bmgtorah-app/.env.local
+ExecStart=/usr/bin/python3 scripts/translation-worker/worker.py
+Restart=always
+RestartSec=30
+Nice=10
+CPUWeight=50
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=BMGTorah web (Oracle host)
+After=network.target
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/bmgtorah-app
+Environment=PATH=/home/ubuntu/.local/bin:/usr/local/bin:/usr/bin:/bin
+Environment=PORT=3000
+ExecStart=/home/ubuntu/.local/bin/npm run start
+Restart=always
+RestartSec=5
+# Website wins CPU over workers (also drop-in priority.conf)
+CPUWeight=400
+Nice=-5
+[Install]
+WantedBy=multi-user.target
