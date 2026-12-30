@@ -44,6 +44,7 @@ input, select, textarea, button { font: inherit; }
 .lang-switch { display: flex; gap: 12px; }
 .lang-switch a { opacity: .75; }
 .lang-switch a.active { opacity: 1; font-weight: 600; border-bottom: 2px solid var(--gold); }
+.lang-switch a.pending { opacity: .5; }
 .mainbar { display: flex; align-items: center; gap: 20px; padding: 10px 16px 14px; flex-wrap: wrap; }
 .logo { display: flex; align-items: center; gap: 10px; text-decoration: none !important; }
 .logo-mark { width: 42px; height: 42px; border-radius: 8px; background: var(--gold); color: var(--navy); display: grid; place-items: center; font-family: var(--serif); font-size: 1.6rem; font-weight: 700; }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getSession, hasRole } from "@/lib/auth";
 import { getT } from "@/lib/i18n/server";
-import { LOCALES, LOCALE_NAMES } from "@/lib/i18n";
+import { LangSwitch } from "@/components/LangSwitch";
 import { hebrewDate } from "@/lib/calendar";
 
 export async function Header() {
@@ -12,13 +12,7 @@ export async function Header() {
     <header className="site-header">
       <div className="topbar container">
         <span className="muted small">{hebrewDate()}</span>
-        <nav className="lang-switch" aria-label={t("common.language")}>
-          {LOCALES.map((l) => (
-            <a key={l} href={`/set-locale?l=${l}`} className={l === locale ? "active" : ""} lang={l}>
-              {LOCALE_NAMES[l]}
-            </a>
-          ))}
-        </nav>
+        <LangSwitch locale={locale} label={t("common.language")} />
       </div>
       <div className="mainbar container">
         <Link href="/" className="logo">
