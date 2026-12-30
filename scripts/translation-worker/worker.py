@@ -75,6 +75,7 @@ def main():
             have = {r["shiur_id"] for r in sb("GET", "shiur_captions?select=shiur_id&limit=1000")}
             todo = [r for r in done if r["shiur_id"] not in have and fails.get(r["shiur_id"], 0) < 3]
             if not todo:
+                fails.clear()  # quota may recover; retry skipped shiurim next pass
                 time.sleep(300); continue
             row = todo[0]
             try:
