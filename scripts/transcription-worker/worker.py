@@ -6,9 +6,14 @@ key), downloads the shiur MP3, splits it into <=9-minute chunks, transcribes
 chunks in parallel with the local 3yiddish CLI (Omnilingual model), stitches
 the text with chunk offsets, and writes raw_text + segments back.
 
-Python 3 stdlib only. No ffmpeg needed: MP3s here are constant-bitrate, so
-chunks are byte-slices aligned to MP3 frame sync; duration comes from
-file_size_bytes/duration_seconds when known, else estimated from bitrate.
+Python 3 stdlib only. No ffmpeg needed: MP3 frames are parsed directly
+(header bitrate/sample-rate per frame), so chunk boundaries land on frame
+sync with exact durations even for VBR files. Estimating duration from
+duration_seconds or the first frame's bitrate and byte-slicing assumed CBR
+and produced >10-minute chunks on VBR files (rejected by 3yiddish), so
+that path is only a fallback when frame parsing fails, with a conservative
+7-minute chunk target. A chunk still rejected as too long is split in half
+and retried rather than failing the whole shiur.
 
 Config via environment (see worker.env.example):
   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY   (required unless --dry-run)
@@ -136,6 +141,66 @@ def download_mp3(shiur_id, dest):
     return dest.stat().st_size
 
 
+# MPEG audio frame tables: bitrates (kbps) by version group and layer,
+# sample rates (Hz) by version. Version bits: 3=MPEG1, 2=MPEG2, 0=MPEG2.5.
+_BITRATES = {
+    (1, 1): [0, 32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448],
+    (1, 2): [0, 32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384],
+    (1, 3): [0, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320],
+    (2, 1): [0, 32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256],
+    (2, 2): [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+    (2, 3): [0, 8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160],
+}
+_SAMPLE_RATES = {3: [44100, 48000, 32000], 2: [22050, 24000, 16000],
+                 0: [11025, 12000, 8000]}
+
+
+def parse_mp3_frames(data):
+    """Parse MP3 frame headers. Returns [(byte_offset, frame_seconds), ...]
+    in file order, or [] if the stream doesn't parse as MP3 frames.
+    Exact for VBR: each frame's duration is samples/sample-rate."""
+    pos = 0
+    if data[:3] == b"ID3" and len(data) >= 10:  # skip ID3v2 tag
+        tag_size = ((data[6] & 0x7F) << 21 | (data[7] & 0x7F) << 14
+                    | (data[8] & 0x7F) << 7 | (data[9] & 0x7F))
+        pos = 10 + tag_size + (10 if data[5] & 0x10 else 0)  # +footer flag
+    frames = []
+    n = len(data)
+    while pos + 4 <= n:
+        if data[pos] != 0xFF or (data[pos + 1] & 0xE0) != 0xE0:
+            pos += 1  # resync over garbage between frames
+            continue
+        ver_bits = (data[pos + 1] >> 3) & 0x3
+        layer_bits = (data[pos + 1] >> 1) & 0x3
+        br_idx = (data[pos + 2] >> 4) & 0xF
+        sr_idx = (data[pos + 2] >> 2) & 0x3
+        padding = (data[pos + 2] >> 1) & 0x1
+        if ver_bits == 1 or layer_bits == 0 or br_idx in (0, 15) or sr_idx == 3:
+            pos += 1
+            continue
+        version = 1 if ver_bits == 3 else 2  # MPEG2 and 2.5 share tables
+        layer = 4 - layer_bits  # bits 3,2,1 -> Layer I, II, III
+        bitrate = _BITRATES[(version, layer)][br_idx] * 1000
+        sample_rate = _SAMPLE_RATES[ver_bits][sr_idx]
+        if layer == 1:
+            frame_len = (12 * bitrate // sample_rate + padding) * 4
+            samples = 384
+        elif layer == 2:
+            frame_len = 144 * bitrate // sample_rate + padding
+            samples = 1152
+        elif version == 1:
+            frame_len = 144 * bitrate // sample_rate + padding
+            samples = 1152
+        else:
+            frame_len = 72 * bitrate // sample_rate + padding
+            samples = 576
+        if frame_len < 4 or pos + frame_len > n:
+            break  # truncated final frame / trailing tag
+        frames.append((pos, samples / sample_rate))
+        pos += frame_len
+    return frames
+
+
 def estimate_duration(path, size, meta):
     if meta.get("duration_seconds"):
         return float(meta["duration_seconds"])
@@ -150,18 +215,42 @@ def estimate_duration(path, size, meta):
     return size * 8 / 64000  # assume 64 kbps
 
 
-def split_chunks(path, size, duration, out_dir):
-    """Byte-slice a CBR MP3 into <=CHUNK_SECONDS pieces, each starting at a
-    frame-sync boundary. Returns [(start_sec, end_sec, chunk_path)]."""
-    n = max(1, int(duration // CFG["CHUNK_SECONDS"]) + (1 if duration % CFG["CHUNK_SECONDS"] else 0))
-    if n == 1:
-        return [(0.0, duration, path)]
+def split_chunks(path, size, meta, out_dir):
+    """Split an MP3 into <=CHUNK_SECONDS pieces on frame boundaries.
+    Returns ([(start_sec, end_sec, chunk_path)], total_seconds).
+    Frame-parsed durations are exact even for VBR; if parsing fails, fall
+    back to byte-slicing on an estimated duration with a 7-minute target
+    so estimation error can't push a chunk over the 10-minute tool limit."""
     data = path.read_bytes()
+    frames = parse_mp3_frames(data)
+    if len(frames) >= 10:
+        duration = sum(sec for _, sec in frames)
+        if duration <= CFG["CHUNK_SECONDS"]:
+            return [(0.0, duration, path)], duration
+        chunks = []
+        start_off, start_sec = frames[0][0], 0.0
+        elapsed = 0.0
+        for off, sec in frames:
+            if elapsed - start_sec + sec > CFG["CHUNK_SECONDS"] and off > start_off:
+                cp = out_dir / f"chunk{len(chunks):03d}.mp3"
+                cp.write_bytes(data[start_off:off])
+                chunks.append((start_sec, elapsed, cp))
+                start_off, start_sec = off, elapsed
+            elapsed += sec
+        cp = out_dir / f"chunk{len(chunks):03d}.mp3"
+        cp.write_bytes(data[start_off:])
+        chunks.append((start_sec, duration, cp))
+        return chunks, duration
+    # Fallback: estimated duration, conservative chunk target.
+    duration = estimate_duration(path, size, meta)
+    target = min(CFG["CHUNK_SECONDS"], 420)
+    n = max(1, int(duration // target) + (1 if duration % target else 0))
+    if n == 1:
+        return [(0.0, duration, path)], duration
     bytes_per_sec = size / duration
     bounds = [0]
     for k in range(1, n):
-        target = int(k * CFG["CHUNK_SECONDS"] * bytes_per_sec)
-        j = target
+        j = int(k * target * bytes_per_sec)
         while j < len(data) - 2 and not (data[j] == 0xFF and (data[j + 1] & 0xE0) == 0xE0):
             j += 1
         bounds.append(j)
@@ -171,19 +260,45 @@ def split_chunks(path, size, duration, out_dir):
         cp = out_dir / f"chunk{k:03d}.mp3"
         cp.write_bytes(data[bounds[k]:bounds[k + 1]])
         chunks.append((bounds[k] / bytes_per_sec, bounds[k + 1] / bytes_per_sec, cp))
-    return chunks
+    return chunks, duration
 
 
-def transcribe_chunk(chunk):
-    start, end, path = chunk
+def transcribe_file(path):
     out = subprocess.run(
         [CFG["THREE_YIDDISH_BIN"], "transcribe", "--json",
          "--model", CFG["MODEL"], str(path)],
         capture_output=True, text=True, timeout=3600)
     if out.returncode != 0:
         raise RuntimeError(f"3yiddish failed on {path.name}: {out.stderr[-500:]}")
-    result = json.loads(out.stdout)
-    return {"s": round(start, 1), "e": round(end, 1), "t": result["text"].strip()}
+    return json.loads(out.stdout)["text"].strip()
+
+
+def transcribe_chunk(chunk, depth=0):
+    start, end, path = chunk
+    try:
+        text = transcribe_file(path)
+    except RuntimeError as e:
+        # Safety net: a chunk still over the tool's 10-minute limit (should
+        # not happen with frame-accurate splitting) gets halved at a frame
+        # boundary and retried instead of failing the whole shiur.
+        if depth >= 3 or not ("ten minutes" in str(e) or "exceeds" in str(e)):
+            raise
+        data = path.read_bytes()
+        frames = parse_mp3_frames(data)
+        if len(frames) < 2:
+            raise
+        mid_off, mid_sec = frames[len(frames) // 2][0], start + (end - start) / 2
+        log(f"{path.name}: rejected as too long, splitting in half (depth {depth})")
+        halves = []
+        for suffix, blob in (("a", data[:mid_off]), ("b", data[mid_off:])):
+            hp = path.with_name(f"{path.stem}{suffix}{path.suffix}")
+            hp.write_bytes(blob)
+            halves.append(hp)
+        left = transcribe_chunk((start, mid_sec, halves[0]), depth + 1)
+        right = transcribe_chunk((mid_sec, end, halves[1]), depth + 1)
+        return {"s": round(start, 1), "e": round(end, 1),
+                "t": (left["t"] + " " + right["t"]).strip()}
+    return {"s": round(start, 1), "e": round(end, 1), "t": text}
 
 
 def process(shiur_id, meta, max_chunks=None):
@@ -194,8 +309,7 @@ def process(shiur_id, meta, max_chunks=None):
         size = download_mp3(shiur_id, mp3)
         log(f"shiur {shiur_id}: downloaded {size/1e6:.1f} MB")
     size = mp3.stat().st_size
-    duration = estimate_duration(mp3, size, meta)
-    chunks = split_chunks(mp3, size, duration, work)
+    chunks, duration = split_chunks(mp3, size, meta, work)
     if max_chunks:
         chunks = chunks[:max_chunks]
     log(f"shiur {shiur_id}: {duration/60:.1f} min, {len(chunks)} chunk(s), "
